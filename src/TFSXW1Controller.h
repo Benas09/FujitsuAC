@@ -101,6 +101,11 @@ namespace FujitsuAC {
             Off = 0x0000,
             On = 0x0001,
         };
+
+        enum class Defrosting: uint16_t {
+            On = 0x0001,
+            Off = 0x0000
+        };
     }
 
     class TFSXW1Controller: public IFujitsuController {
@@ -180,7 +185,7 @@ namespace FujitsuAC {
                 Register40 = 0x140E,  
                 Register41 = 0x2000,  
                 OutdoorTemp = 0x2020,  
-                Register43 = 0x2021,  
+                Defrosting = 0x2021,  
                 Register44 = 0xF001,
             };
 
@@ -338,7 +343,7 @@ namespace FujitsuAC {
                   Address::Register40,  
                   Address::Register41,  
                   Address::OutdoorTemp,  
-                  Address::Register43,  
+                  Address::Defrosting,  
                   Address::Register44,
                 }
             };
@@ -429,7 +434,7 @@ namespace FujitsuAC {
                     {Address::Register40, 0x0000},
                     {Address::Register41, 0x0000},
                     {Address::OutdoorTemp, 0x0000},
-                    {Address::Register43, 0x0000},
+                    {Address::Defrosting, 0x0000},
                     {Address::Register44, 0x0000},
                 };
 

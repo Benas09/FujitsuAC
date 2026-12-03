@@ -211,6 +211,23 @@ namespace FujitsuAC {
         snprintf(topic, sizeof(topic), "homeassistant/sensor/%s_outdoor_temp/config", _config.getUniqueId().c_str());
         this->mqttClient.publish(topic, p.c_str(), true);
 
+        p = "{";
+        p += "\"name\": \"defrosting\",";
+        p += "\"availability_topic\": \"fujitsu/" + _config.getUniqueId() + "/status\",";
+        p += "\"payload_available\": \"online\",";
+        p += "\"payload_not_available\": \"offline\",";
+        p += "\"state_topic\": \"fujitsu/" + _config.getUniqueId() + "/state/defrosting\",";
+        p += "\"payload_on\": \"on\",";
+        p += "\"payload_off\": \"off\",";
+        p += "\"unique_id\": \"" + _config.getUniqueId() + "_defrosting\",";
+        p += "\"device_class\": \"running\",";
+        p += "\"icon\": \"mdi:snowflake-melt\",";
+        p += this->deviceConfig;
+        p += "}";
+
+        snprintf(topic, sizeof(topic), "homeassistant/binary_sensor/%s_defrosting/config", _config.getUniqueId().c_str());
+        this->mqttClient.publish(topic, p.c_str(), true);
+
         this->debug("info", "Base entities registered");
     }
 
@@ -527,6 +544,7 @@ namespace FujitsuAC {
             case TFSXW1Controller::Address::HumanSensor: return "human_sensor";
             case TFSXW1Controller::Address::MinimumHeat: return "minimum_heat";
             case TFSXW1Controller::Address::CoilDry: return "coil_dry";
+            case TFSXW1Controller::Address::Defrosting: return "defrosting";
             default: {
                 static char buffer[20];
                 snprintf(buffer, sizeof(buffer), "address_%04X", static_cast<uint16_t>(address));
@@ -692,6 +710,16 @@ namespace FujitsuAC {
                 snprintf(str, sizeof(str), "%d.%02d", val / 100, abs(val % 100));
 
                 return str;
+            }
+
+            case TFSXW1Controller::Address::Defrosting: {
+                switch (static_cast<TFSXW1Enums::Defrosting>(reg->value)) {
+                    case TFSXW1Enums::Defrosting::On: return "on";
+                    case TFSXW1Enums::Defrosting::Off: return "off";
+                    default: return "unknown";
+                }
+
+                break;
             }
 
             default: {

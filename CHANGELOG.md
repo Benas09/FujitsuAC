@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.4.12] - 2026-12-03
+### Added
+- Defrosting sensor
+
 ## [1.4.11] - 2026-11-13
 ### Fixed
 - Optimized climate entity registration
