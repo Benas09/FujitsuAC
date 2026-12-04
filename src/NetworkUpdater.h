@@ -38,6 +38,7 @@ namespace FujitsuAC {
 
             void loop();
 	        void updateFirmware(const char *version);
+	        void updatePartitionTable();
 	        
 	        void setOnVersionReceivedCallback(std::function<void(const char*)> onVersionReceivedCallback) {
 	        	this->onVersionReceivedCallback = onVersionReceivedCallback;
@@ -96,6 +97,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 			void closeClient();
 			void setClock();
 			void requestVersion();
+			void printOtaPartitions();
 			void debug(const char* name, const char* message);
 			void debugTime(time_t nowSecs);
     };

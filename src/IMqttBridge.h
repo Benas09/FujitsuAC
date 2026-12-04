@@ -354,6 +354,23 @@ namespace FujitsuAC {
                 snprintf(topic, sizeof(topic), "homeassistant/button/%s_%s/config", _config.getUniqueId().c_str(), "update_firmware");
                 this->mqttClient.publish(topic, p.c_str(), true);
 
+                p = "{";
+                p += "\"name\": \"update_partitions\",";
+                p += "\"icon\": \"mdi:update\",";
+                p += "\"unique_id\": \"" + _config.getUniqueId() + "_update_partitions\",";
+                p += "\"availability_topic\": \"fujitsu/" + _config.getUniqueId() + "/status\",";
+                p += "\"payload_available\": \"online\",";
+                p += "\"payload_not_available\": \"offline\",";
+                p += "\"command_topic\": \"fujitsu/" + _config.getUniqueId() + "/set/update_partitions\",";
+                p += "\"entity_category\": \"config\",";
+                p += "\"payload_press\": \"update\",";
+                
+                p += this->deviceConfig;
+                p += "}";
+
+                snprintf(topic, sizeof(topic), "homeassistant/button/%s_%s/config", _config.getUniqueId().c_str(), "update_partitions");
+                this->mqttClient.publish(topic, p.c_str(), true);
+
                 if (_config.getLedRPin() > 0) {
                     p = "{";
                     p += "\"name\": \"leds\",";
@@ -502,6 +519,12 @@ namespace FujitsuAC {
 
                 if (0 == strcmp(property, "update_firmware")) {
                     this->networkUpdater->updateFirmware(payload);
+
+                    return;
+                }
+
+                if (0 == strcmp(property, "update_partitions")) {
+                    this->networkUpdater->updatePartitionTable();
 
                     return;
                 }

@@ -7,6 +7,11 @@
 #pragma once
 
 #include "NetworkUpdater.h"
+#include <esp_ota_ops.h>
+#include "esp_flash.h"
+
+#define PARTITION_TABLE_SIZE 0xC00
+#define PARTITION_TABLE_SECTOR_SIZE 0x1000
 
 namespace FujitsuAC {
 
@@ -19,6 +24,8 @@ namespace FujitsuAC {
 
 	void NetworkUpdater::setClock() {
 		if (TimeState::WAITING_INITIALIZATION == _timeState) {
+			this->printOtaPartitions();
+
 			timeval tv = {0, 0};
 			settimeofday(&tv, nullptr);
 			configTime(0, 0, "pool.ntp.org");
@@ -182,7 +189,7 @@ namespace FujitsuAC {
 		char path[128];
 
 		if (strcmp(version, "latest") == 0) {
-			snprintf(path, sizeof(path), "/Benas09/FujitsuAC/refs/heads/master/fw/%s.bin", chip);
+			snprintf(path, sizeof(path), "/Benas09/FujitsuAC/refs/heads/bootloader/fw/%s.bin", chip);
 		} else {
 			snprintf(path, sizeof(path), "/Benas09/FujitsuAC/refs/%s/fw/%s.bin", version, chip);
 		}
@@ -230,4 +237,269 @@ namespace FujitsuAC {
 
 		this->debug("info", msgBuf);
     }
+
+    void NetworkUpdater::updatePartitionTable()
+    {
+    	const esp_partition_t* running = esp_ota_get_running_partition();
+
+    	//make sure current firmware is running on app0 partition
+    	if (0 != strcmp(running->label, "app0")) {
+    		this->updateFirmware("latest");
+
+    		return;
+    	}
+
+    	esp_chip_info_t info;
+		esp_chip_info(&info);
+
+    	String chip;
+
+		switch (info.model) {
+			case CHIP_ESP32:
+				chip = "esp32";   
+				break;
+			case CHIP_ESP32S3:
+				chip = "esp32s3";
+				break;
+			case CHIP_ESP32C3:
+				chip = "esp32c3";
+				break;
+			case CHIP_ESP32C6:
+				chip = "esp32c6";
+				break;
+			default:
+				return;
+		}
+
+    	// Build download URL
+		char url[256];
+
+		snprintf(
+		    url,
+		    sizeof(url),
+		    "https://raw.githubusercontent.com/Benas09/FujitsuAC/refs/heads/bootloader/partitions/4mb_no_fs_%s.bin",
+		    chip
+		);
+
+		this->debug("info", "Downloading partition table");
+
+	    uint8_t* data = (uint8_t*)malloc(PARTITION_TABLE_SIZE);
+	    uint8_t* verify = (uint8_t*)malloc(PARTITION_TABLE_SIZE);
+
+	    if (data == nullptr || verify == nullptr) {
+	        free(data);
+	        free(verify);
+
+	        return;
+	    }
+
+    	memset(data, 0xFF, PARTITION_TABLE_SIZE);
+
+	    // Download partition table
+	    NetworkClientSecure networkClient;
+		networkClient.setCACert(rootCACertificate);
+		networkClient.setTimeout(12000);
+
+	    HTTPClient http;
+	    http.setTimeout(15000);
+	    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+
+	    if (!http.begin(networkClient, url)) {
+	    	this->debug("info", "Partition table: HTTP begin failed");
+
+	        free(data);
+	        free(verify);
+
+	        return;
+	    }
+
+	    int httpCode = http.GET();
+
+	    if (httpCode != HTTP_CODE_OK) {
+	    	this->debug("info", "Partition table: HTTP error");
+
+	        http.end();
+	        free(data);
+	        free(verify);
+
+	        return;
+	    }
+
+	    int contentLength = http.getSize();
+
+	    if (
+	    	contentLength <= 0
+	    	|| contentLength > PARTITION_TABLE_SIZE
+	    	|| contentLength % sizeof(esp_partition_info_t) != 0
+    	) {
+    		this->debug("info", "Partition table: invalid file size");
+
+	        http.end();
+	        free(data);
+	        free(verify);
+
+	        return;
+	    }
+
+	    NetworkClient* stream = http.getStreamPtr();
+
+	    if (stream == nullptr) {
+	        http.end();
+	        free(data);
+	        free(verify);
+
+	        return;
+	    }
+
+	    size_t received = stream->readBytes(data, contentLength);
+
+	    http.end();
+
+	    if (received != (size_t) contentLength) {
+	    	this->debug("info", "Partition table: incomplete download");
+
+	        free(data);
+	        free(verify);
+
+	        return;
+	    }
+
+		this->debug("info", "Partition table: downloaded");
+
+	    // Validate partition table structure and MD5
+	    int partitionCount = 0;
+
+	    esp_err_t err = esp_partition_table_verify(
+	        (const esp_partition_info_t*)data,
+	        true,
+	        &partitionCount
+	    );
+
+	    if (err != ESP_OK) {
+	    	this->debug("info", "Partition table: validation failed");
+
+	        free(data);
+	        free(verify);
+	        
+	        return;
+	    }
+
+		this->debug("info", "Erasing old partition table");	
+
+	    err = esp_flash_erase_region(
+	        nullptr,
+	        ESP_PARTITION_TABLE_OFFSET,
+	        PARTITION_TABLE_SECTOR_SIZE
+	    );
+
+	    if (err != ESP_OK) {
+	    	this->debug("info", "Erasing old partition table");	
+	    	this->debug("info", esp_err_to_name(err));
+	        
+	        free(data);
+	        free(verify);
+
+	        return;
+	    }
+
+	    this->debug("info", "Writing new partition table");	
+	    
+	    err = esp_flash_write(
+	        nullptr,
+	        data,
+	        ESP_PARTITION_TABLE_OFFSET,
+	        PARTITION_TABLE_SIZE
+	    );
+
+	    if (err != ESP_OK) {
+	    	this->debug("info", "Partition table: write failed");
+	    	this->debug("info", esp_err_to_name(err));
+	        
+	        free(data);
+	        free(verify);
+
+	        return;
+	    }
+
+	    err = esp_flash_read(
+	        nullptr,
+	        verify,
+	        ESP_PARTITION_TABLE_OFFSET,
+	        PARTITION_TABLE_SIZE
+	    );
+
+	    if (err != ESP_OK || memcmp(data, verify, PARTITION_TABLE_SIZE) != 0) {
+	        this->debug("info", "Partition table: read-back verification failed");
+
+	        free(data);
+	        free(verify);
+
+	        return;
+	    }
+
+	    // Validate written partition table again
+	    err = esp_partition_table_verify(
+	        (const esp_partition_info_t*)verify,
+	        true,
+	        &partitionCount
+	    );
+
+	    free(data);
+	    free(verify);
+
+	    if (err != ESP_OK) {
+	    	this->debug("info", "Partition table: final validation failed");
+
+	        Serial.println();
+
+	        return;
+	    }
+
+		this->debug("info", "Partition table successfully updated");
+
+		ESP.restart();
+    }
+
+    void NetworkUpdater::printOtaPartitions()
+	{
+	    esp_partition_iterator_t it =
+	        esp_partition_find(
+	            ESP_PARTITION_TYPE_APP,
+	            ESP_PARTITION_SUBTYPE_ANY,
+	            nullptr
+	        );
+
+		char message[128];
+
+	    while (it != nullptr) {
+	        const esp_partition_t* partition = esp_partition_get(it);
+
+	        snprintf(message, sizeof(message), 
+	        	"%s: address=0x%06X, size=0x%X (%.2f MiB)",
+	            partition->label,
+	            partition->address,
+	            partition->size,
+	            partition->size / 1048576.0
+            );
+
+	        this->debug("debug", message);
+
+	        it = esp_partition_next(it);
+	    }
+
+	    esp_partition_iterator_release(it);
+
+	    const esp_partition_t* running = esp_ota_get_running_partition();
+
+		if (running != nullptr) {
+			snprintf(message, sizeof(message), "Running partition: %s", running->label);
+	        this->debug("debug", message);
+
+	        snprintf(message, sizeof(message), "Address: 0x%06X", running->address);
+	        this->debug("debug", message);
+
+	        snprintf(message, sizeof(message), "Size: %u bytes (%.2f MiB)", running->size, running->size / 1048576.0);
+	        this->debug("debug", message);
+		}
+	}
 }
